@@ -190,8 +190,8 @@ If you're currently using an older Home Connect integration and want to test v3 
 
 **Button Events:**
 - Button 1: Cycle complete
-- Button 2: Salt low
-- Button 3: Rinse aid low
+- Button 2: Salt low (or empty)
+- Button 3: Rinse aid low (or empty)
 - Button 4: Error occurred
 
 ## Automation Examples
