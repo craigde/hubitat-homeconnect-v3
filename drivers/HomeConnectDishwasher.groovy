@@ -116,6 +116,11 @@
  *  3.1.12 2026-03-12  Added Ambient Light (Emotion Light) support for Siemens dishwashers
  *                     Handles AmbientLightEnabled, AmbientLightBrightness, AmbientLightColor
  *                     Previously logged as "Unhandled event" on SX878D26PE and similar models
+ *  3.1.13 2026-12-02  Added handlers for Dishcare.Dishwasher.Event.RinseAidLack and SaltLack
+ *                     (sent by some Bosch models when the reservoir is fully empty)
+ *                     New attributes: RinseAidLack, SaltLack
+ *                     Pushes button 3 / 2 once when the event first turns Present
+ *                     Previously logged as "UNHANDLED SIGNIFICANT EVENT" every ~2 minutes
  */
 
 import groovy.json.JsonSlurper
@@ -266,6 +271,8 @@ metadata {
         
         attribute "RinseAidNearlyEmpty", "string"
         attribute "SaltNearlyEmpty", "string"
+        attribute "RinseAidLack", "string"          // Rinse aid reservoir empty
+        attribute "SaltLack", "string"              // Salt reservoir empty
         attribute "lastAlert", "string"             // Most recent alert message
         attribute "lastAlertTime", "string"         // When the alert occurred
 
@@ -328,7 +335,7 @@ metadata {
    CONSTANTS
    =========================================================================================================== */
 
-@Field static final String DRIVER_VERSION = "3.1.12"
+@Field static final String DRIVER_VERSION = "3.1.13"
 @Field static final Integer MAX_DISCOVERED_KEYS = 100
 
 /* ===========================================================================================================
@@ -345,6 +352,8 @@ def installed() {
     // These are event-based and only update when the appliance reports a change
     sendEvent(name: "RinseAidNearlyEmpty", value: "Off")
     sendEvent(name: "SaltNearlyEmpty", value: "Off")
+    sendEvent(name: "RinseAidLack", value: "Off")
+    sendEvent(name: "SaltLack", value: "Off")
 
     // Configure pushable button for notifications
     // Button 1: Cycle Complete
@@ -393,6 +402,12 @@ def initialize() {
     }
     if (device.currentValue("SaltNearlyEmpty") == null) {
         sendEvent(name: "SaltNearlyEmpty", value: "Off")
+    }
+    if (device.currentValue("RinseAidLack") == null) {
+        sendEvent(name: "RinseAidLack", value: "Off")
+    }
+    if (device.currentValue("SaltLack") == null) {
+        sendEvent(name: "SaltLack", value: "Off")
     }
 
     parent?.initializeStatus(device)
@@ -1221,6 +1236,32 @@ def parseEvent(Map evt) {
             runIn(1, "deferredJsonStateUpdate")
             break
 
+        // Lack events fire when the reservoir is fully empty and repeat every few
+        // minutes while it stays empty, so only push the button on the transition
+        case "Dishcare.Dishwasher.Event.RinseAidLack":
+            def value = extractEnum(evt.value)
+            def wasPresent = device.currentValue("RinseAidLack") == "Present"
+            sendEvent(name: "RinseAidLack", value: value)
+            if (value == "Present" && !wasPresent) {
+                logInfo("Rinse aid empty - pushing button 3")
+                sendEvent(name: "pushed", value: 3, isStateChange: true, descriptionText: "Rinse aid empty")
+                sendAlert("RinseAidEmpty", "Rinse aid is empty")
+            }
+            runIn(1, "deferredJsonStateUpdate")
+            break
+
+        case "Dishcare.Dishwasher.Event.SaltLack":
+            def value = extractEnum(evt.value)
+            def wasPresent = device.currentValue("SaltLack") == "Present"
+            sendEvent(name: "SaltLack", value: value)
+            if (value == "Present" && !wasPresent) {
+                logInfo("Salt empty - pushing button 2")
+                sendEvent(name: "pushed", value: 2, isStateChange: true, descriptionText: "Salt empty")
+                sendAlert("SaltEmpty", "Salt is empty")
+            }
+            runIn(1, "deferredJsonStateUpdate")
+            break
+
         // ===== Program Finished Event =====
         case "BSH.Common.Event.ProgramFinished":
             def value = extractEnum(evt.value)
@@ -1632,8 +1673,10 @@ private void updateJsonState() {
             remoteControlActive: device.currentValue("remoteControlActive"),
 
             // Alerts
-            saltLow: device.currentValue("SaltNearlyEmpty") == "Present",
-            rinseAidLow: device.currentValue("RinseAidNearlyEmpty") == "Present",
+            saltLow: device.currentValue("SaltNearlyEmpty") == "Present" || device.currentValue("SaltLack") == "Present",
+            rinseAidLow: device.currentValue("RinseAidNearlyEmpty") == "Present" || device.currentValue("RinseAidLack") == "Present",
+            saltEmpty: device.currentValue("SaltLack") == "Present",
+            rinseAidEmpty: device.currentValue("RinseAidLack") == "Present",
             lastAlert: device.currentValue("lastAlert"),
             
             // Meta

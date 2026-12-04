@@ -217,8 +217,8 @@ Action: Send notification "Dishwasher cycle complete!"
 | Button | Event |
 |--------|-------|
 | 1 | Cycle Complete |
-| 2 | Salt Low |
-| 3 | Rinse Aid Low |
+| 2 | Salt Low / Empty |
+| 3 | Rinse Aid Low / Empty |
 
 **Washer/Dryer:**
 | Button | Event |
