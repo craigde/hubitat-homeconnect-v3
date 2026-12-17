@@ -80,6 +80,11 @@
  *  3.1.8  2026-07-08  Added menu: 'Integrations' to definition() so the app is grouped under
  *                     the Integrations section in the updated Hubitat UI (platform 2.5.0+).
  *                     Ignored harmlessly on older platform versions (falls back to Apps).
+ *  3.1.9  2026-12-14  OAuth callback no longer clears existing tokens before the code exchange.
+ *                     A failed or repeated re-authentication (e.g. callback page reloaded, code
+ *                     already used) previously wiped a working login, leaving the stream stuck
+ *                     on "No refresh token available". Tokens are now replaced only on success.
+ *                     Missing refresh token now logs/records a "re-authenticate" instruction.
  */
 
 import groovy.json.JsonSlurper
@@ -105,7 +110,7 @@ definition(
 @Field static final List<String> LOG_LEVELS = ["error", "warn", "info", "debug", "trace"]
 @Field static final String DEFAULT_LOG_LEVEL = "warn"
 @Field static final String STREAM_DRIVER_DNI = "HC3-StreamDriver"
-@Field static final String APP_VERSION = "3.1.8"
+@Field static final String APP_VERSION = "3.1.9"
 
 // OAuth endpoints
 @Field static final String OAUTH_AUTHORIZATION_URL = 'https://api.home-connect.com/security/oauth/authorize'
@@ -1101,16 +1106,15 @@ def oAuthCallback() {
         return renderOAuthFailure("Invalid state parameter")
     }
 
-    // Clear any existing tokens
-    atomicState.oAuthRefreshToken = null
-    atomicState.oAuthAuthToken = null
-    atomicState.oAuthTokenExpires = null
+    // Keep any existing tokens until the exchange succeeds - apiRequestAccessToken()
+    // only replaces them on a valid response, so a failed or repeated callback
+    // (e.g. page reloaded, code already used) leaves a working login intact
     atomicState.lastOAuthError = null
 
     // Exchange code for tokens
     def success = acquireOAuthToken(code)
 
-    if (!success || !atomicState.oAuthAuthToken) {
+    if (!success) {
         logError("Failed to acquire OAuth token")
         return renderOAuthFailure(atomicState.lastOAuthError ?: "Failed to exchange code for token")
     }
@@ -1155,7 +1159,8 @@ private void refreshOAuthToken() {
     logDebug("Refreshing OAuth token")
     
     if (!atomicState.oAuthRefreshToken) {
-        logError("No refresh token available")
+        logError("No refresh token available - open the Home Connect Integration app and click Re-authenticate / Connect to Home Connect")
+        atomicState.lastOAuthError = "No refresh token - re-authenticate with Home Connect"
         return
     }
     
