@@ -53,6 +53,8 @@
  *  3.1.3  2026-12-28  jsonState is now opt-in via the Home Connect Integration app setting
  *                     "Publish jsonState (for Node-RED)" - cleared when off
  *                     Removed lastUpdate from jsonState so it only creates an event on real changes
+ *                     Added "Enable descriptionText logging" preference (default on)
+ *                     UNHANDLED SIGNIFICANT EVENT logged at info once per key, then debug
  */
 
 import groovy.json.JsonSlurper
@@ -270,6 +272,8 @@ metadata {
     }
 
     preferences {
+        input name: "txtEnable", type: "bool", title: "Enable descriptionText logging", defaultValue: true,
+              description: "Info-level messages such as cycle complete and button pushes. Turn off to keep the logs quiet."
         input name: "debugLogging", type: "bool", title: "Enable debug logging", defaultValue: false
         input name: "traceLogging", type: "bool", title: "Enable trace logging", defaultValue: false
         input name: "logRawEvents", type: "bool", title: "Log raw events", defaultValue: false
@@ -1145,7 +1149,14 @@ def parseEvent(Map evt) {
             sendEvent(name: "lastUnhandledEventTime", value: timestamp)
             
             if (evt.key?.contains("Event.") || evt.key?.contains("Status.")) {
-                logInfo("UNHANDLED SIGNIFICANT EVENT: ${evt.key} = ${evt.value} - Please report this")
+                // Report each unhandled key once at info level; repeats go to debug
+                def reported = state.unhandledReported ?: []
+                if (!reported.contains(evt.key)) {
+                    logInfo("UNHANDLED SIGNIFICANT EVENT: ${evt.key} = ${evt.value} - Please report this")
+                    if (reported.size() < 50) state.unhandledReported = reported + [evt.key]
+                } else {
+                    logDebug("Unhandled event (already reported): ${evt.key} = ${evt.value}")
+                }
             }
     }
 }
@@ -1345,7 +1356,9 @@ private void logDebug(String msg) {
 }
 
 private void logInfo(String msg) {
-    log.info "${device.displayName}: ${msg}"
+    if (settings?.txtEnable != false) {
+        log.info "${device.displayName}: ${msg}"
+    }
 }
 
 private void logWarn(String msg) {
