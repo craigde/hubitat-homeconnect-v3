@@ -261,6 +261,19 @@ The `jsonState` attribute provides all device state in a single JSON object. It 
 }
 ```
 
+### Reducing Event Volume
+
+Appliances that report progress or remaining time (dishwasher, washer, dryer, washer-dryer, oven, coffee maker, cook processor, hood) have two device preferences:
+
+| Preference | Options | Default |
+|------------|---------|---------|
+| Progress update step | Every 1%, 5% or 10% | Every 1% |
+| Remaining/elapsed time update interval | Every update, or every 5, 10 or 15 minutes | Every update |
+
+The first value of a cycle, 0% and 100%, zero remaining time and every change of operating state (start, pause, finish) are always sent. With a longer interval, a rule that triggers on remaining time (for example "below 10 minutes") can fire up to that much later.
+
+Turn off **Enable descriptionText logging** on a device to silence its info-level log messages.
+
 ### Debugging Commands
 
 All drivers include these debugging commands:
