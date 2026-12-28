@@ -126,6 +126,8 @@
  *                     Removed lastUpdate from jsonState so it only creates an event on real changes
  *                     Added "Enable descriptionText logging" preference (default on)
  *                     UNHANDLED SIGNIFICANT EVENT logged at info once per key, then debug
+ *                     Removed isStateChange:true from remainingProgramTime(/Formatted) so
+ *                     Hubitat skips unchanged values (pushed button events keep it)
  */
 
 import groovy.json.JsonSlurper
@@ -1136,8 +1138,8 @@ def parseEvent(Map evt) {
             Integer sec = safeToInteger(evt.value)
             logDebug("RemainingProgramTime received: ${sec}s (current attr: ${device.currentValue('remainingProgramTime')})")
             if (shouldUpdateTiming(sec)) {
-                sendEvent(name: "remainingProgramTime", value: sec, isStateChange: true)
-                sendEvent(name: "remainingProgramTimeFormatted", value: formatRemainingTime(sec), isStateChange: true)
+                sendEvent(name: "remainingProgramTime", value: sec)
+                sendEvent(name: "remainingProgramTimeFormatted", value: formatRemainingTime(sec))
                 logDebug("RemainingProgramTime updated to ${sec}s (${formatRemainingTime(sec)})")
                 // Track API-reported remaining time for local countdown
                 state.lastApiRemainingTime = sec
@@ -1186,7 +1188,7 @@ def parseEvent(Map evt) {
             Integer currentRemaining = device.currentValue("remainingProgramTime") as Integer
             if (currentRemaining != null && currentRemaining > 0) {
                 String formatted = secondsToTime(currentRemaining)
-                sendEvent(name: "remainingProgramTimeFormatted", value: isEstimated ? "~${formatted}" : formatted, isStateChange: true)
+                sendEvent(name: "remainingProgramTimeFormatted", value: isEstimated ? "~${formatted}" : formatted)
             }
             break
 
@@ -1479,8 +1481,8 @@ def tickProgramTimers() {
         // Count down remaining time
         Integer remaining = calculateRemainingTime()
         if (remaining != null) {
-            sendEvent(name: "remainingProgramTime", value: remaining, isStateChange: true)
-            sendEvent(name: "remainingProgramTimeFormatted", value: formatRemainingTime(remaining), isStateChange: true)
+            sendEvent(name: "remainingProgramTime", value: remaining)
+            sendEvent(name: "remainingProgramTimeFormatted", value: formatRemainingTime(remaining))
         }
 
         // Re-derive estimated end time, cycle phase, friendly status
@@ -1535,8 +1537,8 @@ private void updateDerivedState() {
             Integer estimated = calculateRemainingTime()
             if (estimated != null && estimated > 0) {
                 remainingSec = estimated
-                sendEvent(name: "remainingProgramTime", value: remainingSec, isStateChange: true)
-                sendEvent(name: "remainingProgramTimeFormatted", value: formatRemainingTime(remainingSec), isStateChange: true)
+                sendEvent(name: "remainingProgramTime", value: remainingSec)
+                sendEvent(name: "remainingProgramTimeFormatted", value: formatRemainingTime(remainingSec))
             }
         }
 
