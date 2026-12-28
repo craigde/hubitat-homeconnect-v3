@@ -69,6 +69,9 @@
  *                     (falling back to the generic summary only for models that report
  *                     no compartment doors). Removes the stale doorState from the
  *                     calculation that could hold contact open after all doors closed.
+ *  3.1.6  2026-12-28  jsonState is now opt-in via the Home Connect Integration app setting
+ *                     "Publish jsonState (for Node-RED)" - cleared when off
+ *                     Removed lastUpdate from jsonState so it only creates an event on real changes
  */
 
 import groovy.json.JsonSlurper
@@ -284,7 +287,7 @@ metadata {
 // CONSTANTS
 // =============================================================================
 
-@Field static final String DRIVER_VERSION = "3.1.5"
+@Field static final String DRIVER_VERSION = "3.1.6"
 @Field static final Integer MAX_DISCOVERED_KEYS = 100
 
 // Newer Bosch/Siemens fridges expose several settings under the shared
@@ -1085,6 +1088,12 @@ private void sendAlert(String alertType, String message) {
 // =============================================================================
 
 private void updateJsonState() {
+    // jsonState is opt-in (Home Connect Integration app setting) because it
+    // creates a large event on every update; clear any stale value when off
+    if (!parent?.isJsonStateEnabled()) {
+        if (device.currentValue("jsonState") != null) device.deleteCurrentState("jsonState")
+        return
+    }
     try {
         def stateMap = [
             operationState: device.currentValue("operationState"),
@@ -1113,7 +1122,6 @@ private void updateJsonState() {
             doorAlarm: device.currentValue("doorAlarm"),
             temperatureAlarm: device.currentValue("temperatureAlarm"),
             lastAlert: device.currentValue("lastAlert"),
-            lastUpdate: new Date().format("yyyy-MM-dd'T'HH:mm:ss.SSSZ")
         ]
         
         def json = new groovy.json.JsonOutput().toJson(stateMap)

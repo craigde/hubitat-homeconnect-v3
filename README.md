@@ -245,7 +245,7 @@ Action: Send notification "Dishwasher cycle complete!"
 
 ### Node-RED Integration
 
-The `jsonState` attribute provides all device state in a single JSON object:
+The `jsonState` attribute provides all device state in a single JSON object. It is **off by default** because it adds a large event on every update. To turn it on, open **Home Connect Integration v3** and enable **Publish jsonState (for Node-RED)**. Each appliance fills it in on its next update, or click Refresh on the device.
 
 ```json
 {
@@ -257,8 +257,7 @@ The `jsonState` attribute provides all device state in a single JSON object:
   "programProgress": 45,
   "remainingProgramTime": 2700,
   "remainingProgramTimeFormatted": "00:45",
-  "estimatedEndTime": "3:45 PM",
-  "lastUpdate": "2026-01-15T12:30:45.123-0800"
+  "estimatedEndTime": "3:45 PM"
 }
 ```
 

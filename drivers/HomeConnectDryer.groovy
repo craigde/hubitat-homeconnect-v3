@@ -49,6 +49,9 @@
  *  3.1.2  2026-02-20  Auto-initialize on driver code update
  *                     updated() now detects version change and calls initialize()
  *                     Eliminates need to manually click Initialize after HPM update
+ *  3.1.3  2026-12-28  jsonState is now opt-in via the Home Connect Integration app setting
+ *                     "Publish jsonState (for Node-RED)" - cleared when off
+ *                     Removed lastUpdate from jsonState so it only creates an event on real changes
  */
 
 import groovy.json.JsonSlurper
@@ -258,7 +261,7 @@ metadata {
 // CONSTANTS
 // =============================================================================
 
-@Field static final String DRIVER_VERSION = "3.1.2"
+@Field static final String DRIVER_VERSION = "3.1.3"
 @Field static final Integer MAX_DISCOVERED_KEYS = 100
 
 @Field static final Map DRYER_PROGRAMS = [
@@ -1088,6 +1091,12 @@ private void sendAlert(String alertType, String message) {
 // =============================================================================
 
 private void updateJsonState() {
+    // jsonState is opt-in (Home Connect Integration app setting) because it
+    // creates a large event on every update; clear any stale value when off
+    if (!parent?.isJsonStateEnabled()) {
+        if (device.currentValue("jsonState") != null) device.deleteCurrentState("jsonState")
+        return
+    }
     try {
         def stateMap = [
             operationState: device.currentValue("operationState"),
@@ -1108,7 +1117,6 @@ private void updateJsonState() {
             condenserAlert: device.currentValue("condenserAlert"),
             containerFull: device.currentValue("containerFull"),
             lastAlert: device.currentValue("lastAlert"),
-            lastUpdate: new Date().format("yyyy-MM-dd'T'HH:mm:ss.SSSZ")
         ]
         
         def json = new groovy.json.JsonOutput().toJson(stateMap)

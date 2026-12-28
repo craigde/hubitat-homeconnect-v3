@@ -121,6 +121,9 @@
  *                     New attributes: RinseAidLack, SaltLack
  *                     Pushes button 3 / 2 once when the event first turns Present
  *                     Previously logged as "UNHANDLED SIGNIFICANT EVENT" every ~2 minutes
+ *  3.1.14 2026-12-28  jsonState is now opt-in via the Home Connect Integration app setting
+ *                     "Publish jsonState (for Node-RED)" - cleared when off
+ *                     Removed lastUpdate from jsonState so it only creates an event on real changes
  */
 
 import groovy.json.JsonSlurper
@@ -335,7 +338,7 @@ metadata {
    CONSTANTS
    =========================================================================================================== */
 
-@Field static final String DRIVER_VERSION = "3.1.13"
+@Field static final String DRIVER_VERSION = "3.1.14"
 @Field static final Integer MAX_DISCOVERED_KEYS = 100
 
 /* ===========================================================================================================
@@ -1642,6 +1645,12 @@ def deferredJsonStateUpdate() {
  * This provides a single attribute containing all state for easy Node-RED integration
  */
 private void updateJsonState() {
+    // jsonState is opt-in (Home Connect Integration app setting) because it
+    // creates a large event on every update; clear any stale value when off
+    if (!parent?.isJsonStateEnabled()) {
+        if (device.currentValue("jsonState") != null) device.deleteCurrentState("jsonState")
+        return
+    }
     try {
         def stateMap = [
             // Status
@@ -1678,9 +1687,6 @@ private void updateJsonState() {
             saltEmpty: device.currentValue("SaltLack") == "Present",
             rinseAidEmpty: device.currentValue("RinseAidLack") == "Present",
             lastAlert: device.currentValue("lastAlert"),
-            
-            // Meta
-            lastUpdate: new Date().format("yyyy-MM-dd'T'HH:mm:ss.SSSZ")
         ]
         
         def json = new groovy.json.JsonOutput().toJson(stateMap)

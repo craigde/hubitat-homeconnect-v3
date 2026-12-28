@@ -85,6 +85,8 @@
  *                     already used) previously wiped a working login, leaving the stream stuck
  *                     on "No refresh token available". Tokens are now replaced only on success.
  *                     Missing refresh token now logs/records a "re-authenticate" instruction.
+ *  3.1.10 2026-12-28  Added "Publish jsonState (for Node-RED)" setting, off by default.
+ *                     Child drivers only publish jsonState when it is on.
  */
 
 import groovy.json.JsonSlurper
@@ -110,7 +112,7 @@ definition(
 @Field static final List<String> LOG_LEVELS = ["error", "warn", "info", "debug", "trace"]
 @Field static final String DEFAULT_LOG_LEVEL = "warn"
 @Field static final String STREAM_DRIVER_DNI = "HC3-StreamDriver"
-@Field static final String APP_VERSION = "3.1.9"
+@Field static final String APP_VERSION = "3.1.10"
 
 // OAuth endpoints
 @Field static final String OAUTH_AUTHORIZATION_URL = 'https://api.home-connect.com/security/oauth/authorize'
@@ -208,6 +210,11 @@ This application connects your Home Connect smart appliances to Hubitat.
         section('Region Selection') {
             input name: 'region', title: 'Select your region', type: 'enum', options: countriesList, required: true,
                   description: "This determines the language for appliance status messages"
+        }
+        section('Node-RED') {
+            input name: 'publishJsonState', title: 'Publish jsonState (for Node-RED)', type: 'bool',
+                  defaultValue: false, required: false,
+                  description: "Adds a jsonState attribute with each appliance's full state as one JSON object. Only needed for Node-RED flows; leave off to reduce event volume."
         }
         section('Logging') {
             input name: 'logLevel', title: 'Log Level', type: 'enum', options: LOG_LEVELS, 
@@ -932,6 +939,13 @@ def refreshOAuthTokenAndRetry() {
     logInfo("Forcing OAuth token refresh due to 401 error")
     refreshOAuthToken()
     return atomicState.oAuthAuthToken != null
+}
+
+/**
+ * Whether child drivers should publish the jsonState attribute (Node-RED support)
+ */
+def isJsonStateEnabled() {
+    return settings?.publishJsonState == true
 }
 
 /**
