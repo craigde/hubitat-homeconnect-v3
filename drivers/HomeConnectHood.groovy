@@ -57,6 +57,13 @@
  *  3.2.2  2026-02-20  Auto-initialize on driver code update
  *                     updated() now detects version change and calls initialize()
  *                     Eliminates need to manually click Initialize after HPM update
+ *  3.2.3  2026-12-28  jsonState is now opt-in via the Home Connect Integration app setting
+ *                     "Publish jsonState (for Node-RED)" - cleared when off
+ *                     Removed lastUpdate from jsonState so it only creates an event on real changes
+ *                     Added "Enable descriptionText logging" preference (default on)
+ *                     UNHANDLED SIGNIFICANT EVENT logged at info once per key, then debug
+ *                     Added "Remaining/elapsed time update interval" (every update/5/10/15 min)
+ *                     preference; default keeps current behavior
  */
 
 import groovy.json.JsonSlurper
@@ -244,6 +251,11 @@ metadata {
     }
 
     preferences {
+        input name: "timingInterval", type: "enum", title: "Remaining/elapsed time update interval",
+              options: [["0": "Every update"], ["5": "Every 5 minutes"], ["10": "Every 10 minutes"], ["15": "Every 15 minutes"]], defaultValue: "0",
+              description: "Fewer events, but rules that trigger on remaining time can fire up to this much later. Zero and the finish are always sent."
+        input name: "txtEnable", type: "bool", title: "Enable descriptionText logging", defaultValue: true,
+              description: "Info-level messages such as cycle complete and button pushes. Turn off to keep the logs quiet."
         input name: "debugLogging", type: "bool", title: "Enable debug logging", defaultValue: false
         input name: "traceLogging", type: "bool", title: "Enable trace logging", defaultValue: false
         input name: "logRawEvents", type: "bool", title: "Log raw events", defaultValue: false
@@ -255,7 +267,7 @@ metadata {
 // CONSTANTS
 // =============================================================================
 
-@Field static final String DRIVER_VERSION = "3.2.2"
+@Field static final String DRIVER_VERSION = "3.2.3"
 @Field static final Integer MAX_DISCOVERED_KEYS = 100
 
 @Field static final Map FAN_SPEEDS = [
@@ -318,6 +330,7 @@ private void initializeState() {
 }
 
 def initialize() {
+    resetPublishThrottle()
     logInfo("Initializing")
     sendEvent(name: "driverVersion", value: DRIVER_VERSION)
     initializeState()
@@ -799,6 +812,8 @@ def parseEvent(Map evt) {
     switch (evt.key) {
 
         case "BSH.Common.Status.OperationState":
+            // Only a real state change restarts throttling (Run can be re-sent mid-cycle)
+            if (extractEnum(evt.value) != device.currentValue("operationState")) resetPublishThrottle()
             def opState = extractEnum(evt.value)
             sendEvent(name: "operationState", value: opState)
             
@@ -831,17 +846,21 @@ def parseEvent(Map evt) {
         // ===== Program Timing =====
         case "BSH.Common.Option.ElapsedProgramTime":
             Integer sec = safeToInteger(evt.value)
-            sendEvent(name: "elapsedProgramTime", value: sec)
-            sendEvent(name: "elapsedProgramTimeFormatted", value: secondsToTime(sec))
+            if (publishTiming("elapsed", sec)) {
+                sendEvent(name: "elapsedProgramTime", value: sec)
+                sendEvent(name: "elapsedProgramTimeFormatted", value: secondsToTime(sec))
+            }
             break
 
         case "BSH.Common.Option.RemainingProgramTime":
             Integer sec = safeToInteger(evt.value)
-            sendEvent(name: "remainingProgramTime", value: sec)
-            sendEvent(name: "remainingProgramTimeFormatted", value: secondsToTime(sec))
-            // Also update delayed shut-off remaining for compatibility
-            sendEvent(name: "delayedShutOffRemaining", value: sec)
-            sendEvent(name: "delayedShutOffRemainingFormatted", value: secondsToTime(sec))
+            if (publishTiming("remaining", sec)) {
+                sendEvent(name: "remainingProgramTime", value: sec)
+                sendEvent(name: "remainingProgramTimeFormatted", value: secondsToTime(sec))
+                // Also update delayed shut-off remaining for compatibility
+                sendEvent(name: "delayedShutOffRemaining", value: sec)
+                sendEvent(name: "delayedShutOffRemainingFormatted", value: secondsToTime(sec))
+            }
             break
 
         case "Cooking.Hood.Setting.VentingLevel":
@@ -933,7 +952,14 @@ def parseEvent(Map evt) {
             sendEvent(name: "lastUnhandledEventTime", value: timestamp)
             
             if (evt.key?.contains("Event.") || evt.key?.contains("Status.")) {
-                logInfo("UNHANDLED SIGNIFICANT EVENT: ${evt.key} = ${evt.value} - Please report this")
+                // Report each unhandled key once at info level; repeats go to debug
+                def reported = state.unhandledReported ?: []
+                if (!reported.contains(evt.key)) {
+                    logInfo("UNHANDLED SIGNIFICANT EVENT: ${evt.key} = ${evt.value} - Please report this")
+                    if (reported.size() < 50) state.unhandledReported = reported + [evt.key]
+                } else {
+                    logDebug("Unhandled event (already reported): ${evt.key} = ${evt.value}")
+                }
             }
     }
 }
@@ -992,6 +1018,12 @@ private void updateDerivedState() {
 // =============================================================================
 
 private void updateJsonState() {
+    // jsonState is opt-in (Home Connect Integration app setting) because it
+    // creates a large event on every update; clear any stale value when off
+    if (!parent?.isJsonStateEnabled()) {
+        if (device.currentValue("jsonState") != null) device.deleteCurrentState("jsonState")
+        return
+    }
     try {
         def stateMap = [
             operationState: device.currentValue("operationState"),
@@ -1011,7 +1043,6 @@ private void updateJsonState() {
             remainingProgramTime: device.currentValue("remainingProgramTime"),
             delayedShutOffRemaining: device.currentValue("delayedShutOffRemaining"),
             remoteControlStartAllowed: device.currentValue("remoteControlStartAllowed"),
-            lastUpdate: new Date().format("yyyy-MM-dd'T'HH:mm:ss.SSSZ")
         ]
         
         def json = new groovy.json.JsonOutput().toJson(stateMap)
@@ -1048,6 +1079,51 @@ private void logTrace(String msg) {
     }
 }
 
+/* ===========================================================================================================
+   EVENT THROTTLING ("Progress update step" / "Remaining/elapsed time update interval" preferences)
+   =========================================================================================================== */
+
+/**
+ * Whether a programProgress value should be published under the progressStep
+ * preference. 0%, 100%, the first value and a drop (new cycle) always go through.
+ */
+private boolean publishProgress(Integer progress) {
+    Integer step = (settings?.progressStep ?: "1").toString().toInteger()
+    if (step <= 1 || progress == null) return true
+    Integer last = state.lastPublishedProgress as Integer
+    if (last == null || progress <= 0 || progress >= 100 || progress < last || progress - last >= step) {
+        state.lastPublishedProgress = progress
+        return true
+    }
+    return false
+}
+
+/**
+ * Whether a remaining/elapsed time value should be published under the
+ * timingInterval preference. Zero and the first value always go through.
+ */
+private boolean publishTiming(String group, Integer sec) {
+    Integer mins = (settings?.timingInterval ?: "0").toString().toInteger()
+    if (mins <= 0 || sec == null) return true
+    String key = "lastPublished_${group}"
+    Long last = state[key] as Long
+    if (last == null || sec <= 0 || now() - last >= mins * 60000L) {
+        state[key] = now()
+        return true
+    }
+    return false
+}
+
+/**
+ * Clears throttle history so the next values publish immediately
+ * (called on operation state changes and initialize)
+ */
+private void resetPublishThrottle() {
+    state.remove("lastPublishedProgress")
+    state.remove("lastPublished_remaining")
+    state.remove("lastPublished_elapsed")
+}
+
 private void logDebug(String msg) {
     if (settings?.debugLogging || settings?.traceLogging) {
         log.debug "${device.displayName}: ${msg}"
@@ -1055,7 +1131,9 @@ private void logDebug(String msg) {
 }
 
 private void logInfo(String msg) {
-    log.info "${device.displayName}: ${msg}"
+    if (settings?.txtEnable != false) {
+        log.info "${device.displayName}: ${msg}"
+    }
 }
 
 private void logWarn(String msg) {

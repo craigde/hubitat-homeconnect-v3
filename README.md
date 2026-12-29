@@ -245,7 +245,7 @@ Action: Send notification "Dishwasher cycle complete!"
 
 ### Node-RED Integration
 
-The `jsonState` attribute provides all device state in a single JSON object:
+The `jsonState` attribute provides all device state in a single JSON object. It is **off by default** because it adds a large event on every update. To turn it on, open **Home Connect Integration v3** and enable **Publish jsonState (for Node-RED)**. Each appliance fills it in on its next update, or click Refresh on the device.
 
 ```json
 {
@@ -257,10 +257,22 @@ The `jsonState` attribute provides all device state in a single JSON object:
   "programProgress": 45,
   "remainingProgramTime": 2700,
   "remainingProgramTimeFormatted": "00:45",
-  "estimatedEndTime": "3:45 PM",
-  "lastUpdate": "2026-01-15T12:30:45.123-0800"
+  "estimatedEndTime": "3:45 PM"
 }
 ```
+
+### Reducing Event Volume
+
+Appliances that report progress or remaining time (dishwasher, washer, dryer, washer-dryer, oven, coffee maker, cook processor, hood) have two device preferences:
+
+| Preference | Options | Default |
+|------------|---------|---------|
+| Progress update step | Every 1%, 5% or 10% | Every 1% |
+| Remaining/elapsed time update interval | Every update, or every 5, 10 or 15 minutes | Every update |
+
+The first value of a cycle, 0% and 100%, zero remaining time and every change of operating state (start, pause, finish) are always sent. With a longer interval, a rule that triggers on remaining time (for example "below 10 minutes") can fire up to that much later.
+
+Turn off **Enable descriptionText logging** on a device to silence its info-level log messages.
 
 ### Debugging Commands
 

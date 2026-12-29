@@ -160,6 +160,9 @@
  *                     Connection bounce (connect→immediate disconnect) no longer triggers
  *                     notifyParentReconnected device refresh.
  *                     clearRateLimit now warns that server-side limits may still apply.
+ *  3.3.24 2026-12-28  lastEventReceived/lastEventTime now update at most every 5 minutes
+ *                     (were sent twice per SSE line - the main source of event volume).
+ *                     Watchdog is unaffected: it uses state.lastParseTime.
  */
 
 import groovy.json.JsonSlurper
@@ -214,9 +217,13 @@ metadata {
 
 @Field static final String DEFAULT_API_URL = "https://api.home-connect.com"
 @Field static final String ENDPOINT_APPLIANCES = "/api/homeappliances"
-@Field static final String DRIVER_VERSION = "3.3.23"
+@Field static final String DRIVER_VERSION = "3.3.24"
 
 // Reconnect timing constants
+// How often the lastEventReceived/lastEventTime attributes are refreshed.
+// The watchdog uses state.lastParseTime, so these are informational only.
+@Field static final Long LAST_EVENT_ATTR_INTERVAL_MS = 300000L  // 5 minutes
+
 @Field static final Integer NORMAL_RECONNECT_DELAY = 300      // 5 minutes after normal disconnect
 @Field static final Integer MAX_RECONNECT_ATTEMPTS = 10       // Give up after this many failed attempts
 @Field static final Integer RATE_LIMIT_BUFFER = 300           // 5 minute buffer after rate limit expires
@@ -902,11 +909,15 @@ def parse(String text) {
  * NOT called on connection attempts or API calls
  */
 private void updateLastEventReceived() {
-    def now = new Date()
+    // parse() runs once per SSE line, so throttle - these were two events per line
+    long nowMs = now()
+    if (nowMs - ((state.lastEventAttrTime ?: 0L) as Long) < LAST_EVENT_ATTR_INTERVAL_MS) return
+    state.lastEventAttrTime = nowMs
+    def ts = new Date(nowMs)
     // ISO 8601 format for programmatic use
-    sendEvent(name: "lastEventReceived", value: now.format("yyyy-MM-dd'T'HH:mm:ss.SSSZ"))
+    sendEvent(name: "lastEventReceived", value: ts.format("yyyy-MM-dd'T'HH:mm:ss.SSSZ"))
     // Human-readable format (legacy attribute)
-    sendEvent(name: "lastEventTime", value: now.format("yyyy-MM-dd HH:mm:ss"))
+    sendEvent(name: "lastEventTime", value: ts.format("yyyy-MM-dd HH:mm:ss"))
 }
 
 /**
